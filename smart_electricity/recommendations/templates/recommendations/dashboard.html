@@ -1,0 +1,147 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Electricity Dashboard</title>
+    <!-- Using Tailwind CSS for quick styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-100 p-8">
+    <div class="max-w-6xl mx-auto bg-white shadow-lg rounded-lg p-6">
+        <div class="flex justify-between items-center mb-6">
+            <h1 class="text-3xl font-bold text-gray-800">Electricity Usage & Price</h1>
+            <div id="advice-container" class="bg-blue-100 text-blue-800 px-4 py-2 rounded-lg font-semibold">
+                Loading advice...
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="mb-6 flex space-x-2">
+            <button onclick="updateChart('today')" class="filter-btn bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500">Today</button>
+            <button onclick="updateChart('week')" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500">Last Week</button>
+            <button onclick="updateChart('month')" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500">Last Month</button>
+            <button onclick="updateChart('year')" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500">Last Year</button>
+            <button onclick="updateChart('lifetime')" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500">Lifetime</button>
+        </div>
+
+        <!-- Chart -->
+        <div class="relative h-[600px] w-full">
+            <canvas id="electricityChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        let myChart;
+
+        async function fetchAdvice() {
+            try {
+                // Hitting advice endpoint also triggers data persistence in this simple architecture
+                const response = await fetch('/advice/');
+                const data = await response.json();
+                const container = document.getElementById('advice-container');
+                container.textContent = `Advice: ${data.advice} (Price: ${data.price_cents_kwh} c/kWh)`;
+                
+                // Refresh chart to include just-fetched data
+                if (document.querySelector('.filter-btn.bg-blue-500').textContent.trim() === 'Today') {
+                   updateChart('today'); 
+                }
+            } catch (error) {
+                console.error("Error fetching advice:", error);
+            }
+        }
+
+        async function updateChart(range) {
+            // Update UI buttons
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                if (btn.textContent.toLowerCase().includes(range.replace('last ', ''))) {
+                    btn.classList.remove('bg-gray-200', 'text-gray-700');
+                    btn.classList.add('bg-blue-500', 'text-white');
+                } else {
+                    btn.classList.add('bg-gray-200', 'text-gray-700');
+                    btn.classList.remove('bg-blue-500', 'text-white');
+                }
+            });
+
+            // Fetch Data
+            try {
+                const response = await fetch(`/api/history/?range=${range}`);
+                const historyData = await response.json();
+                
+                const labels = historyData.data.map(item => item.timestamp);
+                const prices = historyData.data.map(item => item.price);
+                const loads = historyData.data.map(item => item.load);
+
+                const ctx = document.getElementById('electricityChart').getContext('2d');
+
+                if (myChart) {
+                    myChart.destroy();
+                }
+
+                myChart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [
+                            {
+                                label: 'Price (c/kWh)',
+                                data: prices,
+                                borderColor: 'rgb(255, 99, 132)',
+                                yAxisID: 'y',
+                                tension: 0.1
+                            },
+                            {
+                                label: 'Load (MW)',
+                                data: loads,
+                                borderColor: 'rgb(54, 162, 235)',
+                                yAxisID: 'y1',
+                                tension: 0.1
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        interaction: {
+                            mode: 'index',
+                            intersect: false,
+                        },
+                        scales: {
+                            y: {
+                                type: 'linear',
+                                display: true,
+                                position: 'left',
+                                title: {
+                                    display: true,
+                                    text: 'Price (c/kWh)'
+                                }
+                            },
+                            y1: {
+                                type: 'linear',
+                                display: true,
+                                position: 'right',
+                                grid: {
+                                    drawOnChartArea: false,
+                                },
+                                title: {
+                                    display: true,
+                                    text: 'Load (MW)'
+                                }
+                            }
+                        }
+                    }
+                });
+            } catch (error) {
+                console.error("Error fetching history:", error);
+            }
+        }
+
+        // Initialize
+        fetchAdvice(); // Get current state
+        setInterval(fetchAdvice, 60000); // Poll every minute
+        updateChart('today'); // Load initial chart
+    </script>
+</body>
+</html>
